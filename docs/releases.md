@@ -32,7 +32,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The tag workflow validates the exact semantic-version format, runs the test suite, builds the app and Inno Setup installer, verifies unattended install/uninstall and Apps & Features metadata, builds the Chocolatey package, and generates the initial WinGet manifests as a workflow artifact. Only after those checks pass does the publish job create or verify the immutable GitHub Release asset and its SHA-256. Chocolatey and WinGet use that exact versioned URL; they never point at a mutable `latest` download.
+The workflow builds the Windows installer and runs the generated Chocolatey package through silent install, real MP3 transcription, and uninstall before publication. It also checks standalone setup, Apps & Features metadata, and model reuse. Packaging pull requests run those checks without publication credentials. Only a version tag enables publication of the immutable GitHub Release asset and related packages. See the [Chocolatey verification findings and exemption draft](chocolatey-verification.md).
 
 The release scripts are safe to rerun for the same tag and commit: they verify the existing GitHub asset, checksum, and package metadata before skipping an already completed publication. A different commit or different bytes for a published version fails instead of replacing a versioned artifact. The workflow does not run package-manager publication for ordinary branch or pull-request CI.
 
