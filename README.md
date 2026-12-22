@@ -48,7 +48,11 @@ Use it for desktop dictation, drafting emails, capturing ideas, writing notes an
 1. Launch Whisper Desk and wait for **Ready for your voice**.
 2. Press **Record** and start speaking. The waveform responds to your microphone, and live text begins to appear.
 3. Press **Finish**. Whisper Desk reconciles the remaining audio into the final transcript.
-4. Press **Copy text** and paste it wherever you need it.
+4. Press **Copy** and paste it wherever you need it.
+
+**Shortcuts:** Space records and finishes, Ctrl+C copies the transcript (or just your selection), and Ctrl+L clears it. While you are typing in the transcript, press Esc before using Space.
+
+**Settings:** the button at the top left sets the spoken language and your known words (names and terms to listen for).
 
 Click the transcript to correct words, type, paste or delete text after Finish. Undo and redo work normally, and Copy includes your edits. Editing is temporarily locked during recording and finalization so live transcription cannot overwrite your corrections.
 
@@ -101,7 +105,7 @@ The [CTranslate2 runtime provides Windows, macOS and Linux Python wheels](https:
 
 **Do I need an OpenAI account or API key?** No. Whisper Desk runs the OpenAI Whisper model locally through [faster-whisper](https://github.com/SYSTRAN/faster-whisper), rather than calling the OpenAI API.
 
-**Does it support other languages?** Whisper Turbo supports multilingual speech recognition. The app detects the spoken language automatically, or you can set a language code when launching, for example `--language en`. This utility transcribes speech; it does not offer a translation workflow.
+**Does it support other languages?** Whisper Turbo supports multilingual speech recognition. The app detects the spoken language automatically, or you can choose one in Settings. A `--language en` launch option overrides it for that run. This utility transcribes speech; it does not offer a translation workflow.
 
 **How fast is it?** On the development RTX 4060, live text appeared in roughly two seconds, and several recordings finalized in well under a second after Finish. These are measured examples, not a guarantee for every recording or computer. See the [verification notes](docs/verification.md).
 

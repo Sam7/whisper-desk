@@ -1,13 +1,20 @@
 """Window composition and presentation state; workers remain behind events."""
+import logging
+
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QFont, QTextBlockFormat, QTextCursor
+from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut, QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
-                              QLabel, QMainWindow, QPushButton, QSizePolicy, QTextEdit, QVBoxLayout, QWidget)
+                              QDialog, QLabel, QMainWindow, QPushButton, QSizePolicy, QTextEdit, QVBoxLayout, QWidget)
 
 from .branding import application_icon
 from .models import Event, State
+from .preferences import LANGUAGES, Preferences
+from .settings_dialog import SettingsDialog
 from .theme import ThemeController, palette_for, style_native_frame
 from .ui_components import Background, Card, Meter, RecordButton, symbol_icon
+
+
+log = logging.getLogger(__name__)
 
 
 class Bridge(QObject):
@@ -26,12 +33,19 @@ class Header(QWidget):
         self.badge = QLabel("LOCAL • TURBO", self)
         self.badge.setObjectName("badge")
         self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.settings = QPushButton(self)
+        self.settings.setObjectName("settings")
+        self.settings.setCursor(Qt.CursorShape.PointingHandCursor)
         self.compact = False
-        self.setFixedHeight(76)
+        self.setFixedHeight(104)
+
+    def set_settings(self, language, count):
+        self.settings.setText(f"⚙  {language} · {count}")
+        self.settings.setAccessibleName(f"Settings. Language: {language}. Known words: {count}")
+        self.position()
 
     def arrange(self, compact):
         self.compact = compact
-        self.setFixedHeight(96 if compact else 76)
         self.position()
 
     def resizeEvent(self, event):
@@ -45,17 +59,21 @@ class Header(QWidget):
         font.setWeight(QFont.Weight.Medium)
         self.title.setFont(font)
         self.title.setStyleSheet(f"font-size: {30 if self.compact else 34}px; font-weight: 500;")
-        self.title.setGeometry(0, 0, width, 43)
-        self.subtitle.setGeometry(0, 46, width, 22)
+        # Settings and the backend badge share their own row, so neither crowds the title.
+        self.settings.ensurePolished()
+        self.settings.setGeometry(0, 0, self.settings.sizeHint().width(), 25)
         badge_width = self.badge.sizeHint().width()
-        self.badge.setGeometry((width - badge_width) // 2 if self.compact else width - badge_width,
-                               72 if self.compact else 1, badge_width, 25)
+        self.badge.setGeometry(width - badge_width, 0, badge_width, 25)
+        self.title.setGeometry(0, 32, width, 43)
+        self.subtitle.setGeometry(0, 78, width, 22)
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, service=None, *, theme=None):
+    def __init__(self, service=None, *, theme=None, preferences=None, save=None):
         super().__init__()
         self.service = service
+        self.preferences = preferences or Preferences()
+        self._save_preferences = save
         self.state = State.LOADING
         self.backend = "LOCAL • TURBO"
         self.backend_notice = ""
@@ -133,7 +151,7 @@ class MainWindow(QMainWindow):
         self.text.setAutoFillBackground(False)
         self.text.viewport().setAutoFillBackground(False)
         self.text.setAccessibleName("Transcription")
-        self.empty_hint = QLabel("Press Record and speak naturally.\nYour words will appear here.", self.text.viewport())
+        self.empty_hint = QLabel("Press Record or Space and speak naturally.\nYour words will appear here.", self.text.viewport())
         self.empty_hint.setObjectName("emptyHint")
         self.empty_hint.setWordWrap(True)
         self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
@@ -147,16 +165,16 @@ class MainWindow(QMainWindow):
         card_layout.addWidget(divider)
         card_layout.addSpacing(12)
         footer = QHBoxLayout()
-        self.clear = QPushButton("Clear")
+        self.clear = QPushButton("Clear · Ctrl+L")
         self.clear.setObjectName("clear")
-        self.clear.setFixedSize(98, 36)
+        self.clear.setFixedSize(144, 36)
         self.clear.setIconSize(QSize(18, 18))
         self.clear.clicked.connect(self.clear_text)
         footer.addWidget(self.clear)
         footer.addStretch()
-        self.copy = QPushButton("Copy text")
+        self.copy = QPushButton("Copy · Ctrl+C")
         self.copy.setObjectName("copy")
-        self.copy.setFixedSize(120, 36)
+        self.copy.setFixedSize(150, 36)
         self.copy.setIconSize(QSize(18, 18))
         self.copy.clicked.connect(self.copy_text)
         footer.addWidget(self.copy)
@@ -174,9 +192,13 @@ class MainWindow(QMainWindow):
         self.apply_theme(self.controller.theme)
         self.set_state(State.LOADING)
         self.text.textChanged.connect(self._text_edited)
+        self.header.settings.clicked.connect(self.open_settings)
+        self._apply_preferences()
+        self._bind_shortcuts()
         # Start with keyboard focus on the primary action, without displaying a
-        # focus ring until keyboard navigation actually requests one.
-        self.record.setFocus()
+        # focus ring until keyboard navigation actually requests one. While the model
+        # loads, Record is disabled, so the background holds focus instead of Settings.
+        self.root.setFocus()
 
     def apply_theme(self, theme):
         scrollbar = self.text.verticalScrollBar()
@@ -203,6 +225,16 @@ class MainWindow(QMainWindow):
             QTextEdit#transcript {{ background: transparent; color: {theme.ink};
                                    font-size: 16px; border: none; padding: 0; }}
             QFrame#divider {{ background: {theme.border}; }}
+            QPushButton#settings {{ color: {theme.accent_text}; background: transparent;
+                border: 1px solid {theme.border}; border-radius: 12px; padding: 3px 9px; font-size: 11px; }}
+            QPushButton#settings:hover, QPushButton#settings:focus {{ background: {theme.badge};
+                border-color: {theme.accent_text}; }}
+            QPushButton#settings:disabled {{ color: {theme.disabled}; }}
+            QDialog {{ background: {theme.card[0]}; }}
+            QComboBox, QPlainTextEdit, QDialogButtonBox QPushButton {{ background: {theme.card[1]};
+                color: {theme.ink}; border: 1px solid {theme.border}; border-radius: 6px; padding: 4px 8px; }}
+            QComboBox QAbstractItemView {{ background: {theme.card[0]}; color: {theme.ink};
+                selection-background-color: {theme.selection}; selection-color: {theme.ink}; }}
             QPushButton#clear, QPushButton#copy {{ border: 1px solid {theme.border};
                 border-radius: 18px; padding: 4px 9px; font-size: 12px; color: {theme.ink}; }}
             QPushButton#clear {{ background: transparent; }}
@@ -228,7 +260,56 @@ class MainWindow(QMainWindow):
         self._arrange()
         style_native_frame(self, theme)
 
+    def _bind_shortcuts(self):
+        def bind(keys, action):
+            shortcut = QShortcut(QKeySequence(keys), self)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(action)
+
+        # An editable transcript claims Space and Ctrl+C for itself before these fire.
+        bind("Space", self.record.click)
+        bind("Ctrl+C", self.copy.click)
+        bind("Ctrl+L", self.clear.click)
+        bind("Esc", self.record.setFocus)
+        self.root.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # Clicking away stops typing.
+        self.text.installEventFilter(self)
+        self.record.setToolTip("Record or finish (Space). While typing, press Esc first.")
+        self.copy.setToolTip("Copy the transcript (Ctrl+C)")
+        self.clear.setToolTip("Clear the transcript (Ctrl+L)")
+
+    def _apply_preferences(self):
+        code, count = self.preferences.language, len(self.preferences.words)
+        name = LANGUAGES.get(code, code) if code else "Auto"
+        self.header.set_settings(name, f"{count} word{'' if count == 1 else 's'}")
+        self.header.settings.setToolTip(f"Language: {name}. Known words: {count}. Click to change.")
+        if self.service:
+            self.service.set_preferences(code, self.preferences.words)
+
+    def open_settings(self):
+        dialog = SettingsDialog(self.preferences, self)
+        style_native_frame(dialog, self.theme)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.preferences = dialog.preferences()
+        self._apply_preferences()
+        if self._save_preferences:
+            try:
+                self._save_preferences(self.preferences)
+            except OSError:
+                log.exception("Could not save settings")
+                self.header.settings.setToolTip("These settings could not be saved and last until you close the app.")
+
     def eventFilter(self, watched, event):
+        if hasattr(self, "text") and watched is self.text:
+            if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+                self._space_hint(event.type() == QEvent.Type.FocusIn)
+            # With nothing selected, Ctrl+C in the transcript copies all of it.
+            if (event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
+                    and event.matches(QKeySequence.StandardKey.Copy) and not self.text.textCursor().hasSelection()):
+                event.accept()
+                if event.type() == QEvent.Type.KeyPress:
+                    self.copy.click()
+                return True
         if hasattr(self, "hero") and watched is self.hero and event.type() == QEvent.Type.Resize:
             self._position_controls()
         if hasattr(self, "text") and watched is self.text.viewport() and event.type() == QEvent.Type.Resize:
@@ -317,6 +398,11 @@ class MainWindow(QMainWindow):
         self.record.setEnabled(state in (State.READY, State.STARTING, State.RECORDING) or
                                bool(state == State.ERROR and self.service and self.service.model_ready))
         self.record.set_mode(state)
+        if self.record.isEnabled() and self.root.hasFocus():
+            self.record.setFocus()
+        self.header.settings.setEnabled(state not in (State.STARTING, State.RECORDING, State.FINALIZING,
+                                                      State.CLOSED))
+        self._space_hint(self.text.hasFocus())
         self.meter.active = state == State.RECORDING
         self.meter.sync_timer()
         if state == State.STARTING:
@@ -388,6 +474,10 @@ class MainWindow(QMainWindow):
         self.copy.setIcon(symbol_icon("check" if self._copied else "copy",
                                       self.theme.accent_text if self.copy.isEnabled() else self.theme.disabled))
 
+    def _space_hint(self, typing):
+        self.record.hint = "Esc, Space" if typing and not self.text.isReadOnly() else "Space"
+        self.record.update()
+
     def toggle(self):
         if self.service:
             if self.state in (State.STARTING, State.RECORDING):
@@ -405,7 +495,7 @@ class MainWindow(QMainWindow):
     def _reset_copy(self):
         self.copy_timer.stop()
         self._copied = False
-        self.copy.setText("Copy text")
+        self.copy.setText("Copy · Ctrl+C")
         self._actions()
 
     def clear_text(self):

@@ -109,11 +109,11 @@ class WhisperEngine:
         from faster_whisper.vad import get_speech_timestamps
         get_speech_timestamps(np.zeros(16000, np.float32))
 
-    def transcribe(self, audio, *, final=False, language=None):
+    def transcribe(self, audio, *, final=False, language=None, hotwords=None):
         if not self.has_speech(audio):
             return [], language or self.config.language
         segments, info = self.model.transcribe(
-            audio, language=language or self.config.language, beam_size=3,
+            audio, language=language or self.config.language, beam_size=3, hotwords=hotwords,
             word_timestamps=True, condition_on_previous_text=False,
             temperature=(0.0, 0.2) if final else 0.0, max_new_tokens=192,
             vad_filter=True,

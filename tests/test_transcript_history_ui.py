@@ -98,7 +98,7 @@ def test_edit_copy_undo_and_delete_update_controls(qtbot):
     recorded = "My corrected thought.\n\nThe recorded continuation."
     window.text.moveCursor(window.text.textCursor().MoveOperation.End)
     qtbot.keyClicks(window.text, " Extra")
-    assert window.copy.text() == "Copy text"
+    assert window.copy.text() == "Copy · Ctrl+C"
     window.text.undo()
     assert window.text.toPlainText() == recorded
     window.text.redo()

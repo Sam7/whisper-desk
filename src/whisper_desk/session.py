@@ -24,6 +24,8 @@ class Recording:
     captured: Flag = field(default_factory=Flag)
     stopped: Flag = field(default_factory=Flag)
     stop_clicked: float | None = None
+    language: str | None = None
+    hotwords: str | None = None
     reported_capture: bool = False
 
 
@@ -31,6 +33,7 @@ class SessionService:
     def __init__(self, emit, config=None, engine=None, recorder=None):
         self.emit = emit
         self.config = config or Config()
+        self.language, self.hotwords = self.config.language, None
         self.engine = engine or WhisperEngine(self.config)
         self.recorder = recorder or Microphone()
         self.state = State.LOADING
@@ -53,12 +56,19 @@ class SessionService:
             self._threads.append(thread)
             thread.start()
 
+    def set_preferences(self, language, words):
+        """Applies from the next recording; one already running keeps its own."""
+        with self._lock:
+            self.language = language
+            self.hotwords = ", ".join(words) or None
+
     def start(self):
         with self._lock:
             if self.state not in (State.READY, State.ERROR) or not self.model_ready:
                 return False
             rec = Recording(AudioBuffer(self.config.sample_rate, self.config.max_backlog),
-                            Transcript(self.config), perf_counter())
+                            Transcript(self.config), perf_counter(),
+                            language=self.language, hotwords=self.hotwords)
             self.recording = rec
             self._state(State.STARTING)
             self.emit(Event("text", ""))
@@ -160,7 +170,7 @@ class SessionService:
     def _process(self, rec):
         last_end = 0.0
         first_text = True
-        language = self.config.language
+        language = rec.language
         last_word_end = None
         while not self._quit.wait(0.025) and self.recording is rec:
             buffer = rec.buffer
@@ -188,7 +198,8 @@ class SessionService:
                 text = rec.transcript.finish(end)
                 log.info("Final result reused: only silence arrived after the last decode")
             elif len(audio) >= 1600:
-                words, detected = self.engine.transcribe(audio, final=is_last, language=language)
+                words, detected = self.engine.transcribe(audio, final=is_last, language=language,
+                                                          hotwords=rec.hotwords)
                 if words:
                     language = detected
                     last_word_end = start + words[-1].end
