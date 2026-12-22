@@ -58,7 +58,8 @@ def test_theme_change_preserves_interaction(qtbot, state):
 
 def test_circle_hit_target_and_keyboard(qtbot):
     calls = []
-    service = SimpleNamespace(start=lambda: calls.append("start"), stop=lambda: calls.append("stop"), close=lambda: None)
+    service = SimpleNamespace(start=lambda: calls.append("start"), stop=lambda: calls.append("stop"), close=lambda: None,
+                              set_preferences=lambda language, words: None)
     window = MainWindow(service, theme="dark")
     qtbot.addWidget(window)
     window.show()
@@ -124,7 +125,7 @@ def test_compact_notices_empty_state_and_copy_feedback(qtbot):
     window.copy.click()
     assert window._copied and window.copy.text() == "Copied"
     window._reset_copy()
-    assert not window._copied and window.copy.text() == "Copy text"
+    assert not window._copied and window.copy.text() == "Copy · Ctrl+C"
 
 
 def test_animation_lifecycle(qtbot):

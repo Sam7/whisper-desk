@@ -269,3 +269,13 @@ def test_stop_reuses_complete_live_decode_when_only_silence_arrives():
     assert [e.value for e in events if e.kind == "final"] == ["Hello world."]
     s.close()
     s.join()
+
+
+def test_preferences_are_fixed_for_each_recording():
+    s = SessionService(lambda event: None, engine=FakeEngine(), recorder=FakeRecorder())
+    s.set_preferences("de", ("Kubernetes", "People Squad"))
+    s.state, s.model_ready = State.READY, True
+    assert s.start()
+    assert (s.recording.language, s.recording.hotwords) == ("de", "Kubernetes, People Squad")
+    s.set_preferences(None, ())
+    assert s.recording.language == "de" and s.hotwords is None

@@ -104,6 +104,7 @@ class RecordButton(QPushButton):
         super().__init__("Record")
         self.theme = LIGHT
         self.mode = State.READY
+        self.hint = "Space"
         self.diameter = 156
         self.setFixedSize(216, 216)
         self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -307,6 +308,11 @@ class RecordButton(QPushButton):
         painter.setFont(font)
         painter.setPen(QColor(content_color))
         painter.drawText(QRectF(face.left(), center.y() + 17, face.width(), 27), Qt.AlignmentFlag.AlignCenter, self.text())
+        if not busy:
+            font.setPixelSize(10)
+            painter.setFont(font)
+            painter.drawText(QRectF(face.left(), center.y() + 40, face.width(), 13),
+                             Qt.AlignmentFlag.AlignCenter, self.hint)
         if ((self.hasFocus() and self.keyboard_focus) or self.preview_focus) and self.isEnabled():
             painter.setPen(QPen(QColor(self.theme.accent_text), 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)

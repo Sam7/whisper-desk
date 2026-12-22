@@ -62,6 +62,8 @@ def main():
     from .branding import application_icon, set_windows_app_id
     from .session import SessionService
     from .ui import Bridge, MainWindow
+    from .installation import data_root
+    from .preferences import Preferences, load_preferences, save_preferences
     set_windows_app_id()
     if args.verify_audio:
         from .diagnostics import main as verify
@@ -75,8 +77,13 @@ def main():
     app.setWindowIcon(application_icon())
     app.setStyle("Fusion")
     bridge = Bridge()
-    service = SessionService(bridge.event.emit, Config(device=args.device, language=args.language))
-    window = MainWindow(service)
+    service = SessionService(bridge.event.emit, Config(device=args.device))
+    settings_file = data_root() / "settings.json"
+    preferences = load_preferences(settings_file)
+    if args.language:  # A launch option applies to this run without changing the saved choice.
+        preferences = Preferences(args.language, preferences.words)
+    window = MainWindow(service, preferences=preferences,
+                        save=lambda value: save_preferences(settings_file, value))
     bridge.event.connect(window.handle)
     window.show()
     service.launch()
