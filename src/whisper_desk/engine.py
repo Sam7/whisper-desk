@@ -57,9 +57,15 @@ class WhisperEngine:
         self.model = None
         self.device = None
         self.notice = ""
+        self._runtime_configured = False
+
+    def _prepare_runtime(self):
+        if not self._runtime_configured:
+            configure_cuda_paths()
+            self._runtime_configured = True
 
     def load(self):
-        configure_cuda_paths()
+        self._prepare_runtime()
         from faster_whisper import WhisperModel
         from faster_whisper.utils import download_model
         import ctranslate2
@@ -83,6 +89,8 @@ class WhisperEngine:
             available = False
             self.notice = "NVIDIA driver unavailable. Using CPU."
         preferred = "cuda" if available else "cpu"
+        if self.config.device == "cuda" and not available and not self.notice:
+            self.notice = "No CUDA device detected. Check your NVIDIA driver. Using CPU."
         try:
             self.model = WhisperModel(model_path, device=preferred,
                                       compute_type="float16" if preferred == "cuda" else "int8",
@@ -126,3 +134,18 @@ class WhisperEngine:
     def has_speech(self, audio):
         from faster_whisper.vad import get_speech_timestamps
         return bool(get_speech_timestamps(audio, min_speech_duration_ms=100))
+
+    def decode_file(self, source):
+        self._prepare_runtime()
+        from faster_whisper.audio import decode_audio
+
+        with source.open("rb") as stream:
+            return decode_audio(stream, sampling_rate=self.config.sample_rate)
+
+    def transcribe_file_audio(self, audio, *, beam_size):
+        """Return native segments and metadata for decoded, whole-file audio."""
+        if self.config.language and self.config.language not in self.model.supported_languages:
+            raise ValueError(f"Unsupported Whisper language code: {self.config.language}. Use a code such as en, or auto.")
+        return self.model.transcribe(audio, language=self.config.language, beam_size=beam_size,
+                                     word_timestamps=True, vad_filter=True,
+                                     condition_on_previous_text=False)

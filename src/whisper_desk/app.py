@@ -43,6 +43,7 @@ def main():
     parser.add_argument("--verify-sessions", type=int, default=1, help=argparse.SUPPRESS)
     parser.add_argument("--setup-probe", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--setup-stage", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--setup-existing", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--setup-verify", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--setup-root", help=argparse.SUPPRESS)
     parser.add_argument("--setup-cache", help=argparse.SUPPRESS)
@@ -50,11 +51,12 @@ def main():
     parser.add_argument("--require-cuda", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--setup-audio", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.setup_probe or args.setup_stage or args.setup_verify:
+    if args.setup_probe or args.setup_stage or args.setup_verify or args.setup_existing:
         if not args.setup_output:
             parser.error("Setup commands require --setup-output")
         from .setup_support import main as setup
-        command = "probe" if args.setup_probe else "stage" if args.setup_stage else "verify"
+        command = ("probe" if args.setup_probe else "stage" if args.setup_stage else
+                   "existing" if args.setup_existing else "verify")
         return setup(command, root=args.setup_root, cache=args.setup_cache, output=args.setup_output,
                      gpu=args.require_cuda, audio=args.setup_audio)
     from PySide6.QtWidgets import QApplication

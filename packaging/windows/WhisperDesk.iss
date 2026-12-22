@@ -26,6 +26,10 @@ WizardSizePercent=110
 CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
+ChangesEnvironment=yes
+
+[Tasks]
+Name: "clipath"; Description: "Add the whisperdesk command to my user PATH"; GroupDescription: "Command-line access:"
 
 [Files]
 Source: "{#AppSource}\*"; DestDir: "{tmp}\payload"; Flags: dontcopy recursesubdirs createallsubdirs
@@ -38,6 +42,11 @@ Name: "{autoprograms}\Whisper Desk"; Filename: "{app}\WhisperDesk.exe"; AppUserM
 Filename: "{app}\WhisperDesk.exe"; Description: "Open Whisper Desk"; Flags: nowait postinstall skipifsilent; Check: SetupVerified
 
 [Code]
+const
+  EnvironmentKey = 'Environment';
+  SettingsKey = 'Software\WhisperDesk';
+  CliPathValue = 'InstallerPathEntry';
+
 var
   DownloadPage: TDownloadWizardPage;
   CheckPage: TOutputProgressWizardPage;
@@ -45,6 +54,63 @@ var
   CacheDir, DataDir, Helper: String;
   ProbeCode: Integer;
   Verified, DependenciesReady, Checking: Boolean;
+
+function PathEntryIndex(Paths: TArrayOfString; Directory: String): Integer;
+var
+  I: Integer;
+begin
+  Result := -1;
+  for I := 0 to GetArrayLength(Paths) - 1 do
+    if CompareText(RemoveBackslashUnlessRoot(RemoveQuotes(Trim(Paths[I]))), Directory) = 0 then begin
+      Result := I;
+      exit;
+    end;
+end;
+
+procedure RemoveCliPath;
+var
+  Owned, PathValue, Updated: String;
+  Paths, Retained: TArrayOfString;
+  I, Entry: Integer;
+begin
+  if not RegQueryStringValue(HKCU, SettingsKey, CliPathValue, Owned) then exit;
+  if RegQueryStringValue(HKCU, EnvironmentKey, 'Path', PathValue) then begin
+    Paths := StringSplit(PathValue, [';'], stAll);
+    Entry := PathEntryIndex(Paths, Owned);
+    if Entry >= 0 then begin
+      SetArrayLength(Retained, GetArrayLength(Paths) - 1);
+      for I := 0 to GetArrayLength(Paths) - 1 do
+        if I < Entry then Retained[I] := Paths[I]
+        else if I > Entry then Retained[I - 1] := Paths[I];
+      Updated := StringJoin(';', Retained);
+      if not RegWriteExpandStringValue(HKCU, EnvironmentKey, 'Path', Updated) then begin
+        Log('Could not remove the WhisperDesk user PATH entry.');
+        exit;
+      end;
+    end;
+  end;
+  RegDeleteValue(HKCU, SettingsKey, CliPathValue);
+  RegDeleteKeyIfEmpty(HKCU, SettingsKey);
+end;
+
+procedure UpdateCliPath;
+var
+  Directory, Owned, PathValue: String;
+begin
+  Directory := ExpandConstant('{app}');
+  if RegQueryStringValue(HKCU, SettingsKey, CliPathValue, Owned) and
+     ((CompareText(Owned, Directory) <> 0) or not WizardIsTaskSelected('clipath')) then RemoveCliPath;
+  if not WizardIsTaskSelected('clipath') then exit;
+  if not RegQueryStringValue(HKCU, EnvironmentKey, 'Path', PathValue) then PathValue := '';
+  if PathEntryIndex(StringSplit(PathValue, [';'], stAll), Directory) >= 0 then exit;
+  if PathValue <> '' then PathValue := PathValue + ';';
+  if not RegWriteStringValue(HKCU, SettingsKey, CliPathValue, Directory) then
+    RaiseException('Could not record ownership of the WhisperDesk user PATH entry.');
+  if not RegWriteExpandStringValue(HKCU, EnvironmentKey, 'Path', PathValue + Directory) then begin
+    RegDeleteValue(HKCU, SettingsKey, CliPathValue);
+    RaiseException('Could not add WhisperDesk to the user PATH.');
+  end;
+end;
 
 function SetupVerified: Boolean;
 begin
@@ -143,22 +209,36 @@ var
   FreeMB, TotalMB: Cardinal;
   RequiredMB: Cardinal;
   Code: Integer;
+  NeedModel, NeedGpu: Boolean;
 begin
   Result := '';
   if DependenciesReady then exit;
   try
     DeleteFile(DataDir + '\setup.cancel');
-    RequiredMB := ModelSpaceMB;
-    if GpuPage.Values[0] then RequiredMB := RequiredMB + GpuSpaceMB;
-    if not GetSpaceOnDisk(DataDir, True, FreeMB, TotalMB) or (FreeMB < RequiredMB) then
-      RaiseException(Format('Setup needs approximately %d MB of free space for downloads and staging.', [RequiredMB]));
-    DownloadModelDependencies;
-    if GpuPage.Values[0] then DownloadGpuDependencies;
-    CheckPage.SetText('Installing transcription files', 'Checking downloaded files and preparing the model. This may take a few minutes.');
+    CheckPage.SetText('Checking transcription files', 'Looking for a verified model and GPU libraries from an earlier installation.');
     CheckPage.Show;
     try
-      Code := HelperRun('stage', 'setup-stage.json', GpuPage.Values[0]);
-      if Code <> 0 then RaiseException('Could not prepare the transcription files. Details: ' + DataDir + '\setup-stage.json');
+      Code := HelperRun('existing', 'setup-existing.json', GpuPage.Values[0]);
+    finally
+      CheckPage.Hide;
+    end;
+    if (Code < 20) or (Code > 23) then RaiseException('Could not check existing transcription files. Details: ' + DataDir + '\setup-existing.json');
+    NeedModel := (Code = 20) or (Code = 22);
+    NeedGpu := GpuPage.Values[0] and (Code < 22);
+    RequiredMB := 1200;
+    if NeedModel then RequiredMB := ModelSpaceMB;
+    if NeedGpu then RequiredMB := RequiredMB + GpuSpaceMB;
+    if not GetSpaceOnDisk(DataDir, True, FreeMB, TotalMB) or (FreeMB < RequiredMB) then
+      RaiseException(Format('Setup needs approximately %d MB of free space for downloads and staging.', [RequiredMB]));
+    if NeedModel then DownloadModelDependencies;
+    if NeedGpu then DownloadGpuDependencies;
+    CheckPage.Show;
+    try
+      if NeedModel or NeedGpu then begin
+        CheckPage.SetText('Installing transcription files', 'Checking downloaded files and preparing the model. This may take a few minutes.');
+        Code := HelperRun('stage', 'setup-stage.json', GpuPage.Values[0]);
+        if Code <> 0 then RaiseException('Could not prepare the transcription files. Details: ' + DataDir + '\setup-stage.json');
+      end;
       CheckPage.SetText('Checking transcription', 'Loading Whisper Turbo and running actual inference.');
       Code := HelperRun('verify', 'setup-verification.json', GpuPage.Values[0]);
       if Code <> 0 then RaiseException('Transcription check failed. Update your NVIDIA driver or select CPU mode. Details: ' + DataDir + '\setup-verification.json');
@@ -188,6 +268,7 @@ begin
         Verified := SaveStringToFile(DataDir + '\installed.json', '{"schema":1,"installer":"{#ReleaseVersion}","gpu_enabled":false}', False);
       if not Verified then
         RaiseException('Could not save the installation marker.');
+      UpdateCliPath;
       Verified := True;
     finally
       CheckPage.Hide;
@@ -208,6 +289,7 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then begin
+    RemoveCliPath;
     if (not UninstallSilent) and (MsgBox('Also remove downloaded models, GPU libraries, setup cache and logs? Keeping them makes reinstalling faster.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
       DelTree(ExpandConstant('{localappdata}\WhisperDesk'), True, True, True);
   end;

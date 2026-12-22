@@ -80,6 +80,14 @@ Short recordings can remain entirely provisional until Stop. Longer recordings c
 
 Code is deliberately small: `app.py` bootstraps, `ui.py` owns Qt, `audio.py` owns capture/buffering, `engine.py` owns Whisper, `transcript.py` reconciles text, and `session.py` coordinates the two background owners. Audio/model boundaries are injectable. Window close requests cancellation and closes audio; an already-running native inference call cannot be interrupted mid-kernel, but its result is suppressed. The process does not wait indefinitely for it.
 
+## File transcription architecture
+
+The desktop and CLI entry points both use `WhisperEngine` for managed model discovery, CUDA setup, warm-up and CPU fallback. The CLI never constructs a GUI session or opens an audio device. `cli.py` validates paths and options, orchestrates the file transcription and reports progress. The engine decodes via faster-whisper’s PyAV wrapper and yields native segments and aligned words on the source timeline. `file_outputs.py` handles serialization and publishes each finished file by replacing it from a temporary file in the destination directory.
+
+File transcription uses faster-whisper’s whole-file speech detection and long-form decoding, keeping the decoded mono audio and features in memory. At 16 kHz, the float32 audio alone takes about 220 MiB per hour. Model and feature extraction memory is additional. No intermediate audio file is created. The desktop app’s rolling microphone windows continue to use the existing streaming session.
+
+Use `whisperdesk` after `pip install -e .`, or run `.\.venv\Scripts\python.exe -m whisper_desk.cli` from the repository. Both the project metadata and the lock pin PyAV 18.1.0. Faster-whisper 1.2.1 uses `av.open(..., metadata_errors=...)`, which PyAV 19 removed. The same known-speech MP3 runs through the decoder in unit tests and through the installed CLI in release CI.
+
 ## Tests and visual verification
 
 ```powershell
@@ -157,6 +165,8 @@ On the development RTX 4060 8 GB / PD200X WASAPI input, observed capture latency
 For end users, build the [Windows installer](windows-installer.md). It provisions the locked NVIDIA runtime libraries and Turbo model during setup, verifies actual inference and creates a Start menu shortcut. Users do not install Python, the CUDA Toolkit or cuDNN separately. A compatible NVIDIA graphics driver remains required for GPU acceleration.
 
 For portable distribution, include the **whole `build\release\app\WhisperDesk` folder**, not just the executable. The folder build avoids one-file extraction on every launch. Python need not be installed. Packaged builds deliberately exclude incidental NVIDIA SDK DLLs from the build machine and use the installer-managed runtime; without it they can fall back to CPU. Source launches retain external CUDA discovery and first-launch model downloads for development.
+
+PyInstaller produces two small Windows PE launchers. The Start menu keeps using the windowed `WhisperDesk.exe`, while `WhisperDesk.com` uses the console subsystem for native console handles, exit codes and Ctrl+C. Windows PowerShell and PowerShell 7 use the default `.COM` before `.EXE` search order to resolve `whisperdesk`. Both launchers share `WhisperDesk.pkg` and the `_internal` runtime directory. The packaging spec runs PyInstaller’s Qt startup hook only for the windowed launcher. There is one bundled Python environment and one installer-managed model and GPU runtime.
 
 The executable embeds the purple microphone icon at 16–256 px, and the app sets the Windows identity `WhisperDesk.Desktop` before creating its UI. To replace an older Python-logo taskbar entry, unpin it, launch `dist\WhisperDesk\WhisperDesk.exe`, and pin that app again. Pin the packaged executable for normal use. Regenerate the shared icon with `scripts/generate_icon.py`; verify the actual EXE's shell icons with `scripts/verify_shell_icon.py` after rebuilding.
 

@@ -166,15 +166,15 @@ def stage_dependencies(root, cache, value, *, gpu=True, cancelled=lambda: False)
     root.mkdir(parents=True, exist_ok=True)
     runtime, model = locations(root, value)
     selected = [d for d in value["downloads"] if gpu or d["kind"] == "model"]
-    # Conservative upper bound for ZIP expansion, staging and model copies.
-    required = sum(d["size"] * (8 if d["kind"] == "gpu" else 2) for d in selected)
-    if shutil.disk_usage(root).free < required + 256 * 1024**2:
-        raise OSError("Not enough disk space to stage transcription dependencies")
     for kind, target, identity in (("model", model, value["model_revision"]), ("gpu", runtime, value["runtime"])):
         if kind == "gpu" and not gpu:
             continue
         if inventory_valid(target, identity, thorough=True):
             continue
+        # Check staging space only for components that need replacing.
+        required = sum(d["size"] for d in selected if d["kind"] == kind) * (8 if kind == "gpu" else 2)
+        if shutil.disk_usage(root).free < required + 256 * 1024**2:
+            raise OSError("Not enough disk space to stage transcription dependencies")
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".setup-", dir=target.parent) as temporary:
             staged = Path(temporary) / "ready"

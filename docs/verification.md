@@ -1,4 +1,14 @@
-# Verification — 28–29 September 2026
+# Verification
+
+## Windows CLI — 22 December 2026
+
+The automated suite passed 117 tests with the optional real Turbo integration test enabled. The CLI tests cover argument parsing, all five exporters, Unicode paths, cancellation, and real MP3 decoding through faster-whisper with PyAV 18.1.0. The release smoke script runs the installed CPU CLI, checks known speech and word timings, inspects its loaded modules, and confirms removal of the installer-owned PATH entry.
+
+The Windows 11 workstation with an RTX 5060 Ti ran real CPU and CUDA inference on the known JFK excerpt. Both backends placed the word “fellow” at 1.20–1.54 seconds. A one-hour WAV built by repeating the same speech clip tested long-form decoding and late-file word timings. The installed CLI ran with Hugging Face offline mode, an empty Hugging Face cache, and unreachable HTTP proxies. The host network connection remained active.
+
+An in-place upgrade from v0.1.1 reused the verified installed model and CUDA libraries while the download cache was set aside. The new cache stayed empty and both model and runtime inventories retained their timestamps and hashes. The installed GUI also completed two known-speech recording sessions on CUDA. Windows PowerShell 5.1 and PowerShell 7 resolved the native console launcher. A real Windows console Ctrl+C returned 130 during inference without publishing a partial transcript. A process DLL check on the final packaged build found CTranslate2 and no Qt or PortAudio modules during CPU inference.
+
+## Desktop verification — 28–29 September 2026
 
 Default-height follow-up: increased the starting client height from 620 to 770 logical pixels, retaining width 540 and the existing minimum. The additional 150 pixels expand the transcript card. Updated the capture harness and README dimensions; 16 focused UI/theme/history checks passed. Rendered and inspected the taller default layout in both themes (`artifacts/taller-default`) and refreshed the curated documentation screenshots.
 

@@ -25,7 +25,11 @@ if ($exists) {
     if ($expectedCommit -and $release.targetCommitish -ne $expectedCommit) { throw 'This tag already has a release built from a different commit.' }
     if (!$release.isDraft -and !$release.assets) { throw 'Published release has no assets; refusing to mutate it.' }
 } else {
-    & gh release create $tag --repo $repo --verify-tag --target $expectedCommit --draft --title "$($context.product) $($context.version)" --notes "WhisperDesk $($context.version) for Windows 11 x64.`n`nLocal Whisper Turbo transcription with optional NVIDIA GPU acceleration. After the one-time dependency download, transcription runs offline.`n`nSee the repository README for installation and system requirements." | Out-Host
+    $notes = Join-Path $PSScriptRoot "..\docs\release-notes\$tag.md"
+    $noteArgs = if (Test-Path -LiteralPath $notes) { @('--notes-file', $notes) } else {
+        @('--notes', "WhisperDesk $($context.version) for Windows 11 x64.`n`nLocal Whisper Turbo transcription with optional NVIDIA GPU acceleration. After the one-time dependency download, transcription runs offline.`n`nSee the repository README for installation and system requirements.")
+    }
+    & gh release create $tag --repo $repo --verify-tag --target $expectedCommit --draft --title "$($context.product) $($context.version)" @noteArgs | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft GitHub Release.' }
     $release = (& gh release view $tag --repo $repo --json tagName,targetCommitish,isDraft,assets | ConvertFrom-Json)
 }

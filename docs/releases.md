@@ -1,5 +1,11 @@
 # Releases and package managers
 
+## Release notes
+
+- [WhisperDesk 0.2.0](release-notes/v0.2.0.md) adds native file transcription and optional user PATH registration on Windows.
+
+## Versioning
+
 WhisperDesk releases are driven by one source of truth: a Git tag in the form `vMAJOR.MINOR.PATCH`. For example, `v0.2.3` produces app and installer version `0.2.3`, a GitHub Release named `v0.2.3`, `WhisperDesk-0.2.3-Setup.exe`, Chocolatey version `0.2.3` and WinGet version `0.2.3`. The actual `OWNER/REPOSITORY` comes from the GitHub Actions tag context, so release and support links follow the repository location.
 
 ## One-time account and secret setup

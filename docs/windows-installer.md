@@ -1,8 +1,12 @@
 # Windows installer
 
-Whisper Desk's per-user network installer includes the PyInstaller application and downloads the pinned GPU runtime and Turbo model during setup. It installs under `%LOCALAPPDATA%\Programs\WhisperDesk`, creates a Start menu shortcut and performs actual model inference before reporting success. It neither installs a graphics driver nor modifies system `PATH`.
+Whisper Desk's per-user network installer includes the PyInstaller application and downloads the pinned GPU runtime and Turbo model during setup. It installs under `%LOCALAPPDATA%\Programs\WhisperDesk`, creates a Start menu shortcut and performs actual model inference before reporting success. The optional **Add the whisperdesk command to my user PATH** task is selected by default. Setup writes to the current user's PATH and the NVIDIA driver is installed separately.
 
 GPU downloads total **3,438,553,716 bytes**, including the model; CPU downloads total approximately **1.62 GB**. Extraction, staging and retained downloads require additional space. Setup uses a conservative disk-space estimate, shows progress and retains verified complete downloads. Partial files are restarted rather than resumed.
+
+Open a new PowerShell window after setup and run `whisperdesk --version`. With PATH registration disabled, call `WhisperDesk.com` directly from the install directory. For unattended setup, use `/TASKS=clipath` to enable registration or `/MERGETASKS=!clipath` to disable it. Uninstall removes a PATH entry written by Setup and preserves an entry that existed before Setup ran.
+
+For upgrades with the same model and runtime revisions, the installer checks the active directories against their recorded hashes and reuses verified files even when the download cache is empty. Setup downloads missing or damaged components and verifies actual inference again before finishing.
 
 ## Build
 
@@ -31,7 +35,7 @@ The default command uses a clean PyInstaller build, and packaging rejects an exe
 - `%LOCALAPPDATA%\WhisperDesk\runtime\cuda12.9-cudnn9.10.2\bin`: NVIDIA DLLs. Licence notices are in the adjacent `licenses` directory.
 - `%LOCALAPPDATA%\WhisperDesk\models\turbo\0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf`: pinned model files.
 - `%LOCALAPPDATA%\WhisperDesk\setup-cache`: SHA-256-addressed verified downloads.
-- `setup-probe.json`, `setup-stage.json`, `setup-verification.json`: readable setup diagnostics, including driver/GPU information and loaded DLL paths.
+- `setup-probe.json`, `setup-existing.json`, `setup-stage.json`, `setup-verification.json`: readable setup diagnostics, including dependency reuse, driver/GPU information and loaded DLL paths.
 
 Directories become active only after complete file verification. A `ready.json` inventory records file sizes and hashes. Ordinary launches check completeness without hashing several gigabytes on every startup; setup/repair performs full hash verification. The installed application uses its local model directly and does not silently download another copy. Run Setup again to repair missing/damaged files.
 
@@ -52,9 +56,11 @@ Uninstallation retains downloaded models, runtimes, setup cache and logs by defa
 .\.venv\Scripts\python scripts/audit_runtime.py --runtime artifacts/setup-smoke/runtime/cuda12.9-cudnn9.10.2/bin --app dist/WhisperDesk --output artifacts/setup-smoke/runtime-audit.json --verify-cudnn
 ```
 
-Hidden setup commands are `--setup-probe`, `--setup-stage` and `--setup-verify`. Each writes JSON to `--setup-output`; probe exits 0 for a CUDA driver, 10 without NVIDIA hardware and 11 for NVIDIA hardware with an unavailable driver. Stage/verification exit 1 on failure. `--require-cuda` requires actual GPU inference. `--setup-root` isolates smoke-test data; normal installation uses the per-user data directory. Windows GUI executables should be invoked with `Start-Process -Wait` when a shell needs to wait for their exit.
+Hidden setup commands are `--setup-probe`, `--setup-existing`, `--setup-stage` and `--setup-verify`. Each writes JSON to `--setup-output`. Probe exits 0 for a CUDA driver, 10 without NVIDIA hardware and 11 for NVIDIA hardware with an unavailable driver. The installed-file check exits 20 plus 1 for a valid model and 2 for valid requested GPU libraries. Stage and verification exit 1 on failure. `--require-cuda` requires actual GPU inference. `--setup-root` isolates smoke-test data. Normal installation uses the per-user data directory. Use `Start-Process -Wait` to wait for the Windows GUI executable from PowerShell.
 
 For automated installer runs, use `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=...`; add `/CPU=1` to explicitly exercise CPU installation. Use an isolated account for fresh-install testing. Installer logs and the JSON diagnostic reports must agree before declaring success.
+
+`scripts/verify_installer.ps1` exercises a silent CPU install, the installed CLI on a known MP3 with a Unicode filename, all five output formats and uninstall cleanup. It uses an already provisioned model with Hugging Face offline mode enabled for transcription. Release CI runs this smoke test. GPU inference, physical network isolation and in-place upgrades are hardware and installer checks described in [verification notes](verification.md).
 
 For an interactive install with automatic wizard navigation and progress screenshots, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke_install.ps1 -Install`. This performs real installation in the current account; use the capture-only script above when installation is not wanted.
 

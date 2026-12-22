@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def verify_packaged_sources(app):
-    archive = CArchiveReader(str(app / "WhisperDesk.exe")).open_embedded_archive("PYZ.pyz")
+    archive = CArchiveReader(str(app / "WhisperDesk.pkg")).open_embedded_archive("PYZ.pyz")
     for source in (ROOT / "src/whisper_desk").rglob("*.py"):
         relative = source.relative_to(ROOT / "src").with_suffix("")
         name = ".".join(relative.parts).removesuffix(".__init__")
@@ -92,7 +92,7 @@ def main():
         subprocess.run([sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm",
                         "--distpath", str(release_build / "app"), "--workpath", str(release_build / "pyinstaller"),
                         "whisper-desk.spec"], cwd=ROOT, check=True)
-    if not (app_source / "WhisperDesk.exe").is_file():
+    if not all((app_source / name).is_file() for name in ("WhisperDesk.exe", "WhisperDesk.com", "WhisperDesk.pkg")):
         parser.error("Packaged application does not exist")
     verify_packaged_sources(app_source)
     bundled_lock = app_source / "_internal/whisper_desk/assets/setup-dependencies.json"
@@ -102,10 +102,13 @@ def main():
     prefixes = ("cudnn", "cublas", "cudart", "nvrtc", "nvjitlink")
     if any(p.name.lower().startswith(prefixes) for p in app_source.rglob("*.dll")):
         parser.error("Packaged app contains NVIDIA SDK DLLs; rebuild using the current spec")
-    version_result = subprocess.run([str(app_source / "WhisperDesk.exe"), "--version"],
-                                    check=True, capture_output=True, text=True)
-    if version_result.stdout.strip() != f"WhisperDesk {context['version']}":
-        parser.error("Packaged application version does not match the release tag")
+    for name in ("WhisperDesk.exe", "WhisperDesk.com"):
+        version_result = subprocess.run([str(app_source / name), "--version"],
+                                        check=True, capture_output=True, text=True)
+        if version_result.stdout.strip() != f"WhisperDesk {context['version']}":
+            parser.error(f"Packaged {name} version does not match the release tag")
+    subprocess.run([str(app_source / "WhisperDesk.com"), "transcribe", "--help"],
+                   check=True, capture_output=True)
     collect_notices(app_source)
     folder = ROOT / "build/installer"
     folder.mkdir(parents=True, exist_ok=True)

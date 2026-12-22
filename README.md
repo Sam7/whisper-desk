@@ -66,6 +66,8 @@ The Windows installer handles Python, application dependencies, the Whisper Turb
 2. Allow setup to download and verify the transcription files. GPU setup downloads approximately **3.44 GB** in total; CPU setup downloads approximately **1.62 GB**. Installation also needs space for extraction and staging; setup checks this first.
 3. Open **Whisper Desk** from the Start menu and speak. No separate Python, CUDA Toolkit or cuDNN installation is needed for the installed application.
 
+To work with existing recordings or audiobooks, use the [PowerShell CLI](#transcribe-audio-files-from-powershell).
+
 A compatible **NVIDIA graphics driver** is still required for GPU mode. Setup checks actual inference, offers CPU mode and explains driver problems. Windows microphone access must be enabled for desktop apps. Completed downloads are retained for retries; an interrupted individual file starts again.
 
 The release workflow builds and tests each versioned installer before publishing it. Chocolatey submissions and, after the one-time WinGet registration is accepted, WinGet update pull requests are handled by the tagged release workflow. See the [release guide](docs/releases.md) for package commands and release details.
@@ -128,3 +130,21 @@ Whisper Desk is an independent application using [OpenAI Whisper](https://github
 ---
 
 *Requires compatible hardware. Speed and transcription accuracy vary with your computer, microphone, language and audio quality; a compatible NVIDIA GPU is recommended for fast live transcription.*
+## Transcribe audio files from PowerShell
+
+Leave **Add the whisperdesk command to my user PATH** selected in the Windows installer, then open a new PowerShell window.
+
+```powershell
+whisperdesk transcribe "recording.mp3" --language en --device cuda --output-format json
+whisperdesk transcribe "recording.mp3" --output-format all --output-dir ".\output"
+whisperdesk transcribe "recording.mp3" --device cpu
+whisperdesk --version
+whisperdesk --help
+whisperdesk transcribe --help
+```
+
+The CLI handles MP3, WAV, FLAC, M4A, OGG, and other formats PyAV can decode, including hour-long recordings. It shares the desktop app's offline Whisper Large-v3 Turbo model and installed CUDA libraries. Language detection and device selection are automatic by default. Use `--beam-size` to adjust the decoder beam from its default of 3. If CUDA is unavailable, the command reports the CPU fallback and records the actual device in JSON.
+
+JSON is the default output. `all` writes JSON, SRT, VTT, TSV, and TXT. Output files use the audio file's base name and go beside it unless you pass `--output-dir`. Existing transcripts with the same names are replaced. Progress goes to stderr, and stdout lists the output paths. Press Ctrl+C to cancel.
+
+If you skipped PATH registration, use `& "$env:LOCALAPPDATA\Programs\WhisperDesk\WhisperDesk.com" --help` with the default install location. See the [CLI reference and JSON schema](docs/cli.md).

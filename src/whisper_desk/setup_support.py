@@ -107,6 +107,13 @@ def main(command, *, root=None, cache=None, output, gpu=False, audio=None):
         if command == "probe":
             result = probe()
             code = 0 if result["cuda_available"] else 11 if result["nvidia_present"] else 10
+        elif command == "existing":
+            value = manifest()
+            runtime, model = locations(root, value)
+            model_ready = inventory_valid(model, value["model_revision"], thorough=True)
+            gpu_ready = gpu and inventory_valid(runtime, value["runtime"], thorough=True)
+            result = dict(model_ready=model_ready, gpu_ready=gpu_ready)
+            code = 20 + int(model_ready) + 2 * int(gpu_ready)
         elif command == "stage":
             if not cache:
                 raise ValueError("Setup cache is required")
