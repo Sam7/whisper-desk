@@ -7,13 +7,19 @@
     <authors>DotSam</authors>
     <owners>DotSam</owners>
     <summary>Private offline voice transcription powered by Whisper Turbo.</summary>
-    <description>WhisperDesk is a native Windows desktop app for fast local speech-to-text. Audio stays on your computer. Transcription works offline after setup, with NVIDIA GPU acceleration or CPU mode.</description>
+    <description>WhisperDesk is a native Windows desktop and command-line app for local speech-to-text. Transcription works offline after setup.
+
+### System requirements
+
+- Windows 11 x64 (build 22000 or later). Windows 10 and Windows Server 2019 are outside the supported installer range.
+- Internet access and disk space during setup to download and verify the 1.62 GB Whisper model. A compatible NVIDIA GPU and driver are optional. GPU mode downloads additional libraries (about 3.44 GB total).
+- Install, upgrade, and uninstall from Chocolatey under the same named Windows user account. Elevate as that user if Chocolatey requires it. SYSTEM and built-in service accounts are unsupported for this per-user package.</description>
     <projectUrl>https://github.com/placeholder/placeholder</projectUrl>
     <projectSourceUrl>https://github.com/placeholder/placeholder</projectSourceUrl>
     <bugTrackerUrl>https://github.com/placeholder/placeholder/issues</bugTrackerUrl>
     <packageSourceUrl>https://github.com/placeholder/placeholder/tree/main/packaging/chocolatey</packageSourceUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
-    <tags>whisper transcription speech-to-text voice dictation offline privacy windows</tags>
+    <tags>whisper transcription speech-to-text voice dictation offline privacy windows windows11 admin</tags>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />

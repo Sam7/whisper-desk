@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Installer,
     [Parameter(Mandatory=$true)][string]$Version,
-    [string]$ReportDirectory = "$PWD\artifacts\installer-smoke"
+    [string]$ReportDirectory = "$PWD\artifacts\installer-smoke",
+    [switch]$ExpectModelReuse
 )
 $ErrorActionPreference = 'Stop'
 $expected = [IO.Path]::GetFullPath($Installer)
@@ -35,6 +36,12 @@ if ($versionProcess.ExitCode -ne 0 -or $actualVersion -ne "WhisperDesk $Version"
     throw "Executable version mismatch (exit $($versionProcess.ExitCode)): '$actualVersion'. $versionErrorText"
 }
 $data = Join-Path $env:LOCALAPPDATA 'WhisperDesk'
+if ($ExpectModelReuse) {
+    $existing = Get-Content -LiteralPath (Join-Path $data 'setup-existing.json') -Raw | ConvertFrom-Json
+    if (!$existing.model_ready -or (Select-String -LiteralPath $setupLog -SimpleMatch 'Downloading locked dependency:')) {
+        throw 'Unattended setup did not reuse the verified model from the first install.'
+    }
+}
 $verified = Get-Content (Join-Path $data 'setup-verification.json') -Raw | ConvertFrom-Json
 if ($verified.exit_code -ne 0 -or $verified.device -ne 'cpu') { throw 'CPU setup did not complete actual local Whisper inference.' }
 $report.steps += [ordered]@{stage='unattended install'; exit_code=$setup.ExitCode; display_name=$entry.DisplayName; display_version=$entry.DisplayVersion; publisher=$entry.Publisher; app_version=$actualVersion; backend=$verified.device; inference_ms=$verified.elapsed_ms}

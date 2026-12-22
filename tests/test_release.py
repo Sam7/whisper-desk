@@ -104,10 +104,17 @@ def test_chocolatey_package_generation_and_metadata_hash_and_silent_args(tmp_pat
     assert context["installer_url"] in installer
     assert CHECKSUM in installer
     assert "Install-ChocolateyPackage @packageArgs" in installer
-    assert "SilentArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'" in installer
+    assert "SilentArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG=" in installer
+    assert installer.index("$build -lt 22000") < installer.index("Install-ChocolateyPackage @packageArgs")
+    assert "Windows 11 x64 (build 22000 or later)" in metadata.findtext("n:description", namespaces=ns)
+    assert f"/tree/{context['tag']}/packaging/chocolatey" in metadata.findtext("n:packageSourceUrl", namespaces=ns)
     uninstall = (folder / "tools/chocolateyuninstall.ps1").read_text(encoding="utf-8")
-    assert "unins000.exe" in uninstall and "/VERYSILENT" in uninstall
+    assert "UninstallString" in uninstall and "/VERYSILENT" in uninstall
     assert "-Wait -PassThru" in uninstall
+    owner = (folder / "tools/whisperdesk-package.ps1").read_text(encoding="utf-8")
+    before_modify = (folder / "tools/chocolateyBeforeModify.ps1").read_text(encoding="utf-8")
+    assert "S-1-5-18" in owner and "install-owner.sid" in owner
+    assert "Get-WhisperDeskInstallOwner" in before_modify
     package = tmp_path / "whisperdesk.0.2.3.nupkg"
     with zipfile.ZipFile(package, "w") as archive:
         archive.write(nuspec, nuspec.name)
@@ -151,15 +158,18 @@ def test_installer_smoke_runner_meets_minimum_windows_build_and_reports_setup_er
     assert "(& $app --version)" not in smoke_test
 
 
-def test_release_workflow_is_tag_only_least_privilege_and_secrets_are_scoped():
+def test_release_workflow_checks_package_before_tag_only_publication():
     workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     assert "tags:" in workflow and "'v*'" in workflow
-    assert "pull_request:" not in workflow and "workflow_dispatch:" not in workflow
+    assert "pull_request:" in workflow and "workflow_dispatch:" not in workflow
+    assert "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')" in workflow
+    assert workflow.index(".\\scripts\\smoke_chocolatey.ps1") < workflow.index("Upload validated release artifacts")
+    assert "-ExpectedDevice cpu" in workflow and "-ExpectModelReuse" in workflow
     assert "contents: read" in workflow and "contents: write" in workflow
     assert "secrets.CHOCOLATEY_API_KEY" in workflow
     assert "secrets.WINGET_CREATE_GITHUB_TOKEN" in workflow
     assert "--tag '${{ github.ref_name }}'" not in workflow
-    assert "RELEASE_TAG: ${{ github.ref_name }}" in workflow
+    assert "'v0.0.1' || github.ref_name" in workflow
     assert workflow.index("Validate publishing credentials before public release") < workflow.index("Create or verify GitHub Release")
     credential_check = (ROOT / "scripts/validate_release_secrets.ps1").read_text(encoding="utf-8")
     assert "CHOCOLATEY_API_KEY" in credential_check

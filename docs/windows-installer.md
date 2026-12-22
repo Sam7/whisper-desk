@@ -62,6 +62,8 @@ For automated installer runs, use `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG
 
 `scripts/verify_installer.ps1` exercises a silent CPU install, the installed CLI on a known MP3 with a Unicode filename, all five output formats and uninstall cleanup. It uses an already provisioned model with Hugging Face offline mode enabled for transcription. Release CI runs this smoke test. GPU inference, physical network isolation and in-place upgrades are hardware and installer checks described in [verification notes](verification.md).
 
+Chocolatey installation requires Windows 11 x64 build 22000 or later and runs under the named user who will use WhisperDesk. Use that account for upgrade and uninstall too. Chocolatey prints the full setup log path and also writes native exit errors to its own log. See [Chocolatey verification](chocolatey-verification.md) for the Server 2019 result and supported-OS smoke checks.
+
 For an interactive install with automatic wizard navigation and progress screenshots, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke_install.ps1 -Install`. This performs real installation in the current account; use the capture-only script above when installation is not wanted.
 
 1. On clean Windows 11 x64 with an NVIDIA driver **but no Python, CUDA Toolkit, cuDNN or model cache**, install GPU mode. Verify the actual loaded CUDA/cuDNN DLLs come from the app-owned directory.

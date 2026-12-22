@@ -4,6 +4,16 @@ on:
   push:
     tags:
       - 'v*'
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'packaging/**'
+      - 'scripts/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'requirements-lock.txt'
+      - 'pyproject.toml'
+      - 'whisper-desk.spec'
 
 permissions:
   contents: read
@@ -20,7 +30,7 @@ jobs:
       contents: read
     timeout-minutes: 60
     env:
-      RELEASE_TAG: ${{ github.ref_name }}
+      RELEASE_TAG: ${{ github.event_name == 'pull_request' && 'v0.0.1' || github.ref_name }}
       REPOSITORY: ${{ github.repository }}
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -62,16 +72,35 @@ jobs:
           python scripts/build_installer.py --version '${{ steps.release.outputs.version }}' --repository $env:REPOSITORY --output-dir dist/installer
           if ($LASTEXITCODE -ne 0) { throw 'Tagged application/installer build failed.' }
 
-      - name: Verify unattended setup, Apps & Features and uninstall
-        shell: pwsh
-        run: |
-          .\scripts\verify_installer.ps1 -Installer "dist\installer\${{ steps.release.outputs.installer_name }}" -Version '${{ steps.release.outputs.version }}'
-
       - name: Build and verify Chocolatey package
         shell: pwsh
         run: |
           python scripts/build_chocolatey.py --tag $env:RELEASE_TAG --repository $env:REPOSITORY --installer "dist/installer/${{ steps.release.outputs.installer_name }}" --checksum "dist/installer/${{ steps.release.outputs.installer_name }}.sha256" --output build/chocolatey
           if ($LASTEXITCODE -ne 0) { throw 'Chocolatey package generation or validation failed.' }
+
+      - name: Run the generated Chocolatey package before publication
+        shell: pwsh
+        run: |
+          .\scripts\smoke_chocolatey.ps1 -Package "build\chocolatey\whisperdesk.${{ steps.release.outputs.version }}.nupkg" `
+            -Version '${{ steps.release.outputs.version }}' -Installer "dist\installer\${{ steps.release.outputs.installer_name }}" -ExpectedDevice cpu
+
+      - name: Verify unattended setup, Apps & Features and uninstall
+        shell: pwsh
+        run: |
+          .\scripts\verify_installer.ps1 -Installer "dist\installer\${{ steps.release.outputs.installer_name }}" -Version '${{ steps.release.outputs.version }}' -ExpectModelReuse
+
+      - name: Retain installer and Chocolatey smoke logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: whisperdesk-install-smoke
+          if-no-files-found: ignore
+          retention-days: 10
+          path: |
+            artifacts/chocolatey-smoke/*.log
+            artifacts/chocolatey-smoke/jfk.json
+            artifacts/installer-smoke/*.log
+            artifacts/installer-smoke/report.json
 
       - name: Generate first-submission WinGet manifests
         shell: pwsh
@@ -96,6 +125,7 @@ jobs:
   publish:
     name: Publish immutable release and package manager updates
     needs: build-and-validate
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-2025
     permissions:
       contents: write

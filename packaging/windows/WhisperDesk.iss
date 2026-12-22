@@ -28,6 +28,10 @@ RestartApplications=no
 SetupLogging=yes
 ChangesEnvironment=yes
 
+[Messages]
+WindowsVersionNotSupported=WhisperDesk requires Windows 11 x64 (build 22000 or later). This version of Windows is unsupported.
+WinVersionTooLowError=WhisperDesk requires Windows 11 x64 (build 22000 or later). This version of Windows is unsupported.
+
 [Tasks]
 Name: "clipath"; Description: "Add the whisperdesk command to my user PATH"; GroupDescription: "Command-line access:"
 
@@ -128,6 +132,7 @@ begin
   try
     if not Exec(Helper, Parameters, '', SW_HIDE, ewWaitUntilTerminated, Result) then
       RaiseException('Could not start the setup checker.');
+    Log(Format('WhisperDesk %s returned %d. Report: %s\%s', [Command, Result, DataDir, OutputName]));
   finally
     Checking := False;
   end;
@@ -142,6 +147,7 @@ begin
     if CompareText(GetSHA256OfFile(Cached), Hash) = 0 then exit;
     DeleteFile(Cached);
   end;
+  Log('Downloading locked dependency: ' + DisplayName);
   DownloadPage.Clear;
   DownloadPage.SetText('Downloading ' + DisplayName, 'Your recordings stay private. These files enable offline transcription.');
   DownloadPage.Add(URL, DisplayName, Hash);
@@ -241,12 +247,17 @@ begin
       end;
       CheckPage.SetText('Checking transcription', 'Loading Whisper Turbo and running actual inference.');
       Code := HelperRun('verify', 'setup-verification.json', GpuPage.Values[0]);
-      if Code <> 0 then RaiseException('Transcription check failed. Update your NVIDIA driver or select CPU mode. Details: ' + DataDir + '\setup-verification.json');
+      if Code <> 0 then begin
+        if GpuPage.Values[0] then
+          RaiseException('GPU transcription check failed. Update your NVIDIA driver or select CPU mode. Details: ' + DataDir + '\setup-verification.json');
+        RaiseException('CPU transcription check failed. Details: ' + DataDir + '\setup-verification.json');
+      end;
     finally
       CheckPage.Hide;
     end;
     DependenciesReady := True;
   except
+    Log('WhisperDesk dependency preparation failed: ' + GetExceptionMessage);
     Result := GetExceptionMessage + #13#10 + 'You can retry. Completed, verified downloads are retained.';
   end;
 end;
@@ -261,7 +272,7 @@ begin
     CheckPage.Show;
     try
       Code := HelperRun('verify', 'setup-verification.json', GpuPage.Values[0]);
-      if Code <> 0 then RaiseException('Installed application verification failed. Run Setup again to repair it.');
+      if Code <> 0 then RaiseException('Installed application verification failed. Run Setup again to repair it. Details: ' + DataDir + '\setup-verification.json');
       if GpuPage.Values[0] then
         Verified := SaveStringToFile(DataDir + '\installed.json', '{"schema":1,"installer":"{#ReleaseVersion}","gpu_enabled":true}', False)
       else

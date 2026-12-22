@@ -15,6 +15,7 @@ from release_support import CHOCO_ID, release_context, sha256_file
 
 ROOT = Path(__file__).resolve().parents[1]
 SILENT_ARGS = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+TOOL_FILES = ("chocolateyinstall.ps1", "chocolateyuninstall.ps1", "chocolateyBeforeModify.ps1", "whisperdesk-package.ps1")
 
 
 def render_package(context: dict[str, str], checksum: str, destination: Path) -> Path:
@@ -22,11 +23,7 @@ def render_package(context: dict[str, str], checksum: str, destination: Path) ->
         raise ValueError("Installer SHA-256 must be 64 lowercase hexadecimal characters")
     destination = Path(destination)
     tools = destination / "tools"
-    expected_files = {
-        f"{CHOCO_ID}.nuspec",
-        "tools/chocolateyinstall.ps1",
-        "tools/chocolateyuninstall.ps1",
-    }
+    expected_files = {f"{CHOCO_ID}.nuspec", *(f"tools/{name}" for name in TOOL_FILES)}
     if destination.exists():
         unexpected = [path.relative_to(destination).as_posix()
                       for path in destination.rglob("*")
@@ -38,7 +35,7 @@ def render_package(context: dict[str, str], checksum: str, destination: Path) ->
     nuspec = nuspec.replace("<version>0.0.0</version>", f"<version>{context['version']}</version>")
     nuspec = nuspec.replace("https://github.com/placeholder/placeholder/issues", context["support_url"])
     nuspec = nuspec.replace("https://github.com/placeholder/placeholder/tree/main/packaging/chocolatey",
-                            context["project_url"] + "/tree/main/packaging/chocolatey")
+                            context["project_url"] + f"/tree/{context['tag']}/packaging/chocolatey")
     nuspec = nuspec.replace("https://github.com/placeholder/placeholder", context["project_url"])
     if "placeholder" in nuspec or "<version>0.0.0</version>" in nuspec:
         raise ValueError("Unresolved Chocolatey package metadata")
@@ -49,7 +46,8 @@ def render_package(context: dict[str, str], checksum: str, destination: Path) ->
     if "__INSTALLER_" in script:
         raise ValueError("Unresolved Chocolatey installer metadata")
     (tools / "chocolateyinstall.ps1").write_text(script, encoding="utf-8", newline="\n")
-    shutil.copyfile(ROOT / "packaging/chocolatey/tools/chocolateyuninstall.ps1", tools / "chocolateyuninstall.ps1")
+    for name in TOOL_FILES[1:]:
+        shutil.copyfile(ROOT / "packaging/chocolatey/tools" / name, tools / name)
     return nuspec_path
 
 
@@ -73,12 +71,18 @@ def inspect_package(package: Path, context: dict[str, str], checksum: str) -> No
                     "authors": "DotSam", "projectUrl": context["project_url"], "bugTrackerUrl": context["support_url"]}
         if actual != expected:
             raise ValueError(f"Chocolatey package metadata mismatch: {actual!r}")
-        scripts = "\n".join(archive.read(name).decode("utf-8") for name in archive.namelist()
-                              if name.lower().endswith(("chocolateyinstall.ps1", "chocolateyuninstall.ps1")))
-        for required in (context["installer_url"], checksum, SILENT_ARGS,
-                         "unins000.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"):
-            if required not in scripts:
-                raise ValueError(f"Chocolatey package is missing required install metadata: {required}")
+        scripts = {name: archive.read(f"tools/{name}").decode("utf-8") for name in TOOL_FILES}
+        for name, required_values in {
+            "chocolateyinstall.ps1": (context["installer_url"], checksum, SILENT_ARGS, "/SP-", "/LOG=", "ValidExitCodes = @(0)"),
+            "chocolateyuninstall.ps1": (SILENT_ARGS, "/LOG=", "UninstallString"),
+            "chocolateyBeforeModify.ps1": ("Get-WhisperDeskInstallOwner",),
+        }.items():
+            for required in required_values:
+                if required not in scripts[name]:
+                    raise ValueError(f"Chocolatey package is missing {required!r} in {name}")
+        description = next((child.text for child in metadata if child.tag.rsplit("}", 1)[-1] == "description"), "")
+        if not description or "Windows 11 x64 (build 22000 or later)" not in description:
+            raise ValueError("Chocolatey package is missing the minimum Windows requirement")
 
 
 def main(argv=None) -> int:
